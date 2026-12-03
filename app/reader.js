@@ -180,37 +180,48 @@
       }
       preto += s / n / 4;
     }
-    const r = L.bolha_r;
-    const linhas = ver.linhas.map((ln) => {
-      const marcas = ln.bolhas.map(([bx, by]) => {
-        // interior da bolha (até 0,62 r) e anel de papel (1,35r a 1,6r)
-        const dentro = [], fora = [];
-        for (let a = 0; a < 360; a += 30) {
-          const rad = a * Math.PI / 180;
-          for (const f of [1.35, 1.6]) {
-            const [x, y] = aplicar(H, bx + f * r * Math.cos(rad), by + f * r * Math.sin(rad));
-            fora.push(amostra(g, w, h, x, y));
-          }
+    // fração escura do interior de uma bolha de raio r (mm)
+    const medir = ([bx, by], r) => {
+      // interior da bolha (até 0,62 r) e anel de papel (1,35r a 1,6r)
+      const dentro = [], fora = [];
+      for (let a = 0; a < 360; a += 30) {
+        const rad = a * Math.PI / 180;
+        for (const f of [1.35, 1.6]) {
+          const [x, y] = aplicar(H, bx + f * r * Math.cos(rad), by + f * r * Math.sin(rad));
+          fora.push(amostra(g, w, h, x, y));
         }
-        const passo = r * 0.2;
-        for (let dy = -0.62 * r; dy <= 0.62 * r + 1e-9; dy += passo)
-          for (let dx = -0.62 * r; dx <= 0.62 * r + 1e-9; dx += passo) {
-            if (dx * dx + dy * dy > 0.62 * 0.62 * r * r) continue;
-            const [x, y] = aplicar(H, bx + dx, by + dy);
-            dentro.push(amostra(g, w, h, x, y));
-          }
-        fora.sort((a, b) => a - b);
-        const branco = fora[Math.floor(fora.length * 0.75)];
-        const faixa = Math.max(branco - preto, 40);
-        // fração de pontos "escuros" no interior
-        let esc = 0;
-        for (const v of dentro) if (v < branco - 0.45 * faixa) esc++;
-        return esc / dentro.length;
-      });
-      const estado = marcas.map((m) => (m >= 0.55 ? "x" : m >= 0.2 ? "?" : ""));
-      return { marcas, estado };
+      }
+      const passo = r * 0.2;
+      for (let dy = -0.62 * r; dy <= 0.62 * r + 1e-9; dy += passo)
+        for (let dx = -0.62 * r; dx <= 0.62 * r + 1e-9; dx += passo) {
+          if (dx * dx + dy * dy > 0.62 * 0.62 * r * r) continue;
+          const [x, y] = aplicar(H, bx + dx, by + dy);
+          dentro.push(amostra(g, w, h, x, y));
+        }
+      fora.sort((a, b) => a - b);
+      const branco = fora[Math.floor(fora.length * 0.75)];
+      const faixa = Math.max(branco - preto, 40);
+      // fração de pontos "escuros" no interior
+      let esc = 0;
+      for (const v of dentro) if (v < branco - 0.45 * faixa) esc++;
+      return esc / dentro.length;
+    };
+    const classificar = (m) => (m >= 0.55 ? "x" : m >= 0.2 ? "?" : "");
+    const linhas = ver.linhas.map((ln) => {
+      const marcas = ln.bolhas.map((b) => medir(b, L.bolha_r));
+      return { marcas, estado: marcas.map(classificar) };
     });
-    return { ok: true, id: info.id, versao: info.versao, gab, ver, H, linhas, marcadores };
+    const matricula = L.matricula ? lerMatricula(L.matricula.colunas.map((col) => col.map((b) => classificar(medir(b, L.matricula.bolha_r))))) : null;
+    return { ok: true, id: info.id, versao: info.versao, gab, ver, H, linhas, marcadores, matricula };
+  }
+
+  // colunas de estados -> { texto, completa }. "?" = dígito em branco no meio, duplo ou duvidoso.
+  function lerMatricula(colunas) {
+    const t = colunas.map((col) => {
+      const x = col.map((e, v) => (e === "x" ? v : -1)).filter((v) => v >= 0), duv = col.includes("?");
+      return x.length === 1 && !duv ? String(x[0]) : x.length || duv ? "?" : " ";
+    }).join("").trim().replace(/ /g, "?");
+    return { texto: t, completa: t !== "" && !t.includes("?") };
   }
 
   // ---------- pontuação ----------
@@ -265,5 +276,5 @@
     return { objetivas, abertas, total: objetivas + abertas, totalPossivel, detalhes };
   }
 
-  return { lerFolha, lerComQR, pontuar, homografia, aplicar, parseQR };
+  return { lerFolha, lerComQR, pontuar, lerMatricula, homografia, aplicar, parseQR };
 });

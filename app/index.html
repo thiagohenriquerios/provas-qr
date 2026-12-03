@@ -126,6 +126,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
       <label for="c-nomes">Nomes dos alunos (opcional, um por linha)</label>
       <textarea id="c-nomes" placeholder="Ana Souza&#10;Bruno Lima"></textarea>
       <p class="mut">Com nomes, cada aluno recebe uma folha de respostas com o nome impresso (as versões vão em rodízio; a lista de quem recebe cada versão fica no gabarito .txt) e o app lança o nome sozinho na correção. Sem nomes, a folha sai na primeira página de cada versão, com um campo para o aluno escrever o nome.</p>
+      <label><input type="checkbox" id="c-mat"> Grade de matrícula na folha (bolhas), com <select id="c-matn"><option>9</option><option>10</option><option selected>11</option><option>12</option></select> dígitos</label>
+      <p class="mut">O aluno preenche a matrícula e o app acha o nome na lista importada na aba Turma. Matrículas mais curtas começam na primeira coluna.</p>
       <button class="btn pri big" id="bt-gerar">⚙️ Gerar provas e gabaritos</button>
       <div id="msg-gerar"></div>
       <div id="saida-gerar"></div>
@@ -152,6 +154,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
           <div><div class="mut" id="rev-prova"></div><div class="nota" id="rev-nota"></div><div class="mut" id="rev-detalhe"></div></div>
         </div>
         <label for="rev-nome">Nome</label><input type="text" id="rev-nome" autocomplete="off" list="lista-nomes"><datalist id="lista-nomes"></datalist>
+        <div class="mut" id="rev-origem"></div><div id="rev-sugestoes"></div>
         <img id="rev-nomeimg" class="nomeimg hide" alt="Nome escrito na folha">
         <label for="rev-mat">Matrícula</label><input type="text" id="rev-mat" autocomplete="off" inputmode="numeric">
         <div id="rev-abertas-box"><label>Discursivas (pontos)</label><div class="abertas" id="rev-abertas"></div></div>
@@ -176,6 +179,23 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
       <label for="sel-prova-turma">Prova</label>
       <select id="sel-prova-turma" class="btn" style="width:100%"></select>
       <div id="turma-resumo" class="mut" style="margin-top:8px"></div>
+      <div id="turma-semnome" style="color:var(--warn);font-size:14px"></div>
+    </div>
+    <div class="card">
+      <label for="sel-lista" style="margin-top:0">Lista de alunos desta prova</label>
+      <select id="sel-lista" class="inp"></select>
+      <details style="margin-top:8px"><summary>Importar lista de alunos</summary>
+        <label for="lista-nome">Nome da turma (a lista pode ser usada em várias provas)</label><input type="text" id="lista-nome" placeholder="Macro I 2026.2">
+        <label for="lista-texto">Cole uma linha por aluno: nome;matrícula</label><textarea id="lista-texto" placeholder="Ana Souza;202300010001"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn" id="bt-lista">Importar texto</button><label class="btn" for="in-lista" style="margin:0">Escolher CSV</label><button class="btn err hide" id="bt-lista-rm">Apagar lista</button></div>
+        <input type="file" id="in-lista" accept=".csv,.txt,text/csv,text/plain" class="hide">
+        <div id="msg-lista"></div>
+      </details>
+      <details style="margin-top:8px"><summary>Sugerir o nome manuscrito (OCR)</summary>
+        <select id="sel-ocr" class="inp"><option value="off">Desligado</option><option value="local">Neste aparelho (baixa ~6 MB na 1ª vez)</option><option value="nuvem">Serviço na nuvem (envia a imagem do nome)</option></select>
+        <div id="ocr-nuvem" class="hide"><label for="ocr-url">Endereço do serviço (recebe {imagem}, responde {texto})</label><input type="text" id="ocr-url" placeholder="https://"></div>
+        <p class="mut">Ajuda com letra de fôrma e erra muito com letra cursiva. É só sugestão: confirme sempre. A matrícula em bolhas é o caminho confiável.</p>
+      </details>
     </div>
     <div class="card" style="overflow-x:auto"><table id="turma-tab"></table></div>
     <div class="card"><b>Acerto por questão</b><p class="mut">Média das notas de cada questão, pela questão original (independe da versão).</p><table id="turma-stats"></table></div>
@@ -205,6 +225,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="reader.js"></script>
 <script src="criador.js"></script>
+<script src="alunos.js"></script>
+<script src="ocr.js"></script>
 <script src="app.js"></script>
 <script src="criar.js"></script>
 </body>

@@ -140,7 +140,7 @@
       !confirm(`Já existem ${(turmas[id] || []).length} correções salvas para ${id}. Gerar de novo troca o gabarito (as notas já salvas ficam). Continuar?`)) return;
     const nomes = $("#c-nomes").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const cfg = {
-      id, titulo: $("#c-titulo").value.trim(), versoes: Math.min(26, Math.max(1, +$("#c-nv").value || 1)), nomes,
+      id, titulo: $("#c-titulo").value.trim(), matricula: $("#c-mat").checked ? +$("#c-matn").value : 0, versoes: Math.min(26, Math.max(1, +$("#c-nv").value || 1)), nomes,
       pontuacao: { multipla_varias: $("#c-mv").value, vf: $("#c-vf").value },
     };
     $("#bt-gerar").disabled = true; $("#saida-gerar").innerHTML = "";

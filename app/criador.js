@@ -249,6 +249,15 @@
     return { linhas, abertas, altura };
   }
 
+  // Grade da matrícula (opcional): uma coluna por dígito, linhas 0 a 9, abaixo das respostas.
+  const M = { X0: 40, DX: 7, DY: 6, R: 2.1, TITULO: 9, CAIXA: 12, INICIO: 24 };
+  function gradeMatricula(lay, digitos) {
+    const base = lay.linhas.reduce((y, ln) => Math.max(y, ln.bolhas[0][1]), G.GRADE_Y0);
+    const x0 = M.X0 + (12 - digitos) * M.DX / 2, y0 = base + M.INICIO;
+    const colunas = Array.from({ length: digitos }, (_, d) => Array.from({ length: 10 }, (_, v) => [x0 + d * M.DX, y0 + v * M.DY]));
+    return { grade: { digitos, bolha_r: M.R, colunas }, altura: y0 + 9 * M.DY + G.FOLGA };
+  }
+
   // ---------------- desenho da folha (canvas) ----------------
   const PXMM = 12, BORDA = 6.5;
   function desenharFolha(cfg, rotulo, lay, qrTexto, aluno) {
@@ -293,6 +302,21 @@
         c.fillStyle = "#b3b3b3"; fonte(5.5); c.fillText(ln.opcoes[k].toUpperCase(), bx, by + 0.15);
       });
     }
+    if (lay.matricula) {
+      const cols = lay.matricula.colunas, [xa, ya] = cols[0][0], xb = cols[cols.length - 1][0][0], yc = ya - M.INICIO + M.CAIXA;
+      c.fillStyle = "#000"; c.textAlign = "center"; fonte(9, "bold");
+      c.fillText("MATRÍCULA", (xa + xb) / 2, ya - M.INICIO + M.TITULO - 1);
+      fonte(7); c.textAlign = "left";
+      ["Escreva um dígito em", "cada quadro e preencha", "a bolha dele na coluna."].forEach((t, i) => c.fillText(t, 5, yc + 1 + i * 3.2));
+      c.textAlign = "center";
+      cols.forEach((col) => {
+        c.strokeStyle = "#808080"; c.lineWidth = 0.13; c.strokeRect(col[0][0] - 2.8, yc, 5.6, 7);
+        col.forEach(([x, y], v) => {
+          c.strokeStyle = "#808080"; c.beginPath(); c.arc(x, y, M.R, 0, 2 * Math.PI); c.stroke();
+          c.fillStyle = "#b3b3b3"; fonte(5.5); c.fillText(String(v), x, y + 0.15);
+        });
+      });
+    }
     return { canvas: cv, largMm: larg, altMm: alt };
   }
 
@@ -328,6 +352,11 @@
     return ((w - l - r) / 1440) * 25.4;
   }
 
+  function alturaTextoMm(body) {
+    const sp = filho(body, "sectPr"), pg = filho(sp, "pgSz"), mg = filho(sp, "pgMar");
+    return (((+attr(pg, "h") || 16838) - (+attr(mg, "top") || 1417) - (+attr(mg, "bottom") || 1417)) / 1440) * 25.4;
+  }
+
   async function docxVersao(analise, cfg, rotulo, versao, folhaPng, folhaMm) {
     const doc = new DOMParser().parseFromString(analise.xml, "application/xml");
     const est = estrutura(doc, analise.formato);
@@ -338,8 +367,9 @@
     if (folhaPng) {
       rid = "rIdPQRfolha";
       const lw = Math.min(larguraTextoMm(body), folhaMm[0]);
-      const esc = lw / folhaMm[0];
-      novos.push(pImagem(doc, rid, Math.round(lw * 36000), Math.round(folhaMm[1] * esc * 36000), 90001));
+      // folha com matrícula é mais alta: encolhe para caber com a quebra de página (as demais ficam como sempre)
+      const esc = Math.min(lw / folhaMm[0], cfg.matricula ? (alturaTextoMm(body) - 8) / folhaMm[1] : Infinity);
+      novos.push(pImagem(doc, rid, Math.round(folhaMm[0] * esc * 36000), Math.round(folhaMm[1] * esc * 36000), 90001));
       novos.push(novoP(doc, "", { quebra: true }));
     }
     novos.push(...est.cab);
@@ -389,13 +419,19 @@
       layout: { largura: G.LARGURA, marcador: G.MARCADOR, qr: [G.QR_X, G.QR_Y, G.QR_TAM], bolha_r: G.BOLHA_R, nome: NOME_CAIXA },
       versoes: {}, criado: new Date().toISOString(), origem: "word",
     };
+    const digMat = cfg.matricula ? Math.min(12, Math.max(9, cfg.matricula | 0)) : 0;
     if (nomes.length) gab.alunos = nomes.map((nome, i) => ({ nome, versao: rotulos[i % nVers] }));
     const arquivos = [], txt = [`Gabarito — ${cfg.titulo || ""} (${cfg.id})`, ""];
-    const sorteios = {};
+    const sorteios = {}, layouts = {};
     for (const rot of rotulos) {
       progresso && progresso(`Montando a versão ${rot}…`);
       const v = (sorteios[rot] = sortearVersao(cfg.id, rot, mae, nVers > 1 && cfg.embaralharQ !== false, nVers > 1 && cfg.embaralharA !== false));
       const lay = layoutFolha(v, mae);
+      if (digMat) {
+        const gm = gradeMatricula(lay, digMat);
+        lay.matricula = gab.layout.matricula = gm.grade; lay.altura = gm.altura;
+      }
+      layouts[rot] = lay;
       gab.versoes[rot] = { altura: lay.altura, aluno: null, linhas: lay.linhas.map(({ rotulo_xy, ...l }) => l), abertas: lay.abertas,
         ordem: v.map((x) => ({ q: x.orig + 1, alts: x.perm.map((p) => LETRAS[p]).join("") })) };
       let png = null, mm = null;
@@ -420,12 +456,13 @@
       const pdf = new jspdf.jsPDF({ unit: "mm", format: "a4" });
       for (let i = 0; i < nomes.length; i++) {
         const rot = rotulos[i % nVers];
-        const lay = layoutFolha(sorteios[rot], mae);
+        const lay = layouts[rot];
         const f = desenharFolha(cfg, rot, lay, `PQR1;${cfg.id};${rot};${i + 1}`, nomes[i]);
         if (i) pdf.addPage();
-        pdf.addImage(f.canvas.toDataURL("image/png"), "PNG", (210 - f.largMm) / 2, 22, f.largMm, f.altMm, undefined, "FAST");
+        const e = digMat ? Math.min(1, 255 / f.altMm) : 1, lw = f.largMm * e, lh = f.altMm * e;
+        pdf.addImage(f.canvas.toDataURL("image/png"), "PNG", (210 - lw) / 2, 22, lw, lh, undefined, "FAST");
         pdf.setFontSize(9);
-        pdf.text(`${i + 1}. ${nomes[i]}`, 105, 22 + f.altMm + 8, { align: "center" });
+        pdf.text(`${i + 1}. ${nomes[i]}`, 105, 22 + lh + 8, { align: "center" });
       }
       arquivos.push({ nome: `folhas-de-resposta-${cfg.id}.pdf`, blob: pdf.output("blob") });
       txt.push("ALUNOS", ...gab.alunos.map((a, i) => `  ${i + 1}. ${a.nome}: versão ${a.versao}`), "");
