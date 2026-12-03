@@ -44,7 +44,7 @@ with app() as pagina:
         pg.click("[data-aba=gabaritos]"); pg.click("#bt-entrar"); pg.wait_for_selector("#sync-estado:text-is('sincronizado')")
 
     # sem configuração, nada muda na tela
-    limpo = pagina(); limpo.click("[data-aba=gabaritos]"); assert not limpo.is_visible("#sync-caixa"); assert not limpo.erros
+    limpo = pagina("icone.svg"); limpo.route("**/firebase-config.js", lambda r: r.fulfill(body="window.PQR_FIREBASE = null;", content_type="text/javascript")); limpo.goto(limpo.url.replace("icone.svg", "")); limpo.click("[data-aba=gabaritos]"); assert not limpo.is_visible("#sync-caixa"); assert not limpo.erros
 
     reg = {"nome": "Ana", "matricula": "1", "versao": list(EX["versoes"])[0], "marcadas": [], "abertas": {}, "objetivas": 1, "discursivas": 0, "total": 1,
            "detalhes": [{"q": 1, "tipo": "multipla", "peso": 1, "pontos": 1}], "data": "2026-12-01T10:00:00.000Z"}
@@ -73,8 +73,8 @@ with app() as pagina:
     note.click("#bt-sair"); assert note.is_visible("#bt-entrar")
     assert not note.erros and not cel.erros, (note.erros, cel.erros)
     # o SDK do Firebase incluído no app carrega (sem falar com a rede)
-    fb = pagina()
+    fb = pagina("manifest.webmanifest"); fb.set_content("<p>") ; fb.goto(fb.url.replace("manifest.webmanifest", "exemplo/"))
     for p in ("app", "auth", "firestore"):
-        fb.add_script_tag(url=f"vendor/firebase/firebase-{p}-compat.js")
+        fb.add_script_tag(url=f"../vendor/firebase/firebase-{p}-compat.js")
     assert fb.evaluate("firebase.initializeApp({apiKey:'x', projectId:'y', authDomain:'y.test'}) && !!firebase.firestore().runTransaction && !!firebase.auth().signInWithPopup")
     print("ok sync no app")
