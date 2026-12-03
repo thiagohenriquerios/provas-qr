@@ -208,11 +208,17 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
 
   <!-- GABARITOS -->
   <section id="aba-gabaritos" class="hide">
+    <div class="card hide" id="sync-caixa">
+      <div class="row" style="justify-content:space-between"><div><b>Sincronização</b> · <span id="sync-estado"></span><div class="mut" id="sync-conta"></div></div>
+        <button class="btn pri" id="bt-entrar">Entrar com Google</button><button class="btn hide" id="bt-sair">Sair</button></div>
+      <p class="mut" style="margin-bottom:0">Use a mesma conta no notebook e no celular: gabaritos, listas e correções (nomes, notas) vão para a sua área privada na nuvem.</p>
+      <div id="sync-msg" style="color:var(--err)"></div>
+    </div>
     <div class="card">
       <label class="btn pri big" for="in-gab">📂 Carregar gabarito.json</label>
       <button class="btn big" data-exemplo>🧪 Carregar prova de exemplo</button>
       <input type="file" id="in-gab" accept=".json,application/json" class="hide">
-      <p class="mut">O gabarito fica guardado só neste aparelho. Ele <b>não</b> vai no QR da prova, então os alunos não conseguem lê-lo.</p>
+      <p class="mut">O gabarito fica guardado neste aparelho (e na sua conta, se você entrar). Ele <b>não</b> vai no QR da prova, então os alunos não conseguem lê-lo.</p>
       <div id="msg-gab"></div>
     </div>
     <div id="lista-gab"></div>
@@ -229,5 +235,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
 <script src="ocr.js"></script>
 <script src="app.js"></script>
 <script src="criar.js"></script>
+<script src="firebase-config.js"></script>
+<script src="sync.js"></script>
+<script src="nuvem.js"></script>
 </body>
 </html>

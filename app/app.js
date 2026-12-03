@@ -1,5 +1,5 @@
 "use strict";
-const VERSAO_APP = "2.0.2";
+const VERSAO_APP = "2.1.0";
 const $ = (s) => document.querySelector(s);
 const R = window.PQRReader;
 const A = window.PQRAlunos;
@@ -9,7 +9,7 @@ function ler(chave, padrao) {
   try { const v = localStorage.getItem(chave); return v ? JSON.parse(v) : padrao; } catch { return padrao; }
 }
 function gravar(chave, v) {
-  try { localStorage.setItem(chave, JSON.stringify(v)); return true; }
+  try { localStorage.setItem(chave, JSON.stringify(v)); window.dispatchEvent(new Event("pqr-gravou")); return true; }
   catch { alert("Não foi possível salvar neste aparelho (armazenamento cheio ou bloqueado)."); return false; }
 }
 let gabaritos = ler("pqr_gabaritos", {});
@@ -301,6 +301,7 @@ $("#bt-salvar").addEventListener("click", () => {
   if (pendentes.length && !confirm(`Discursiva(s) ${pendentes.map((a) => a.q).join(", ")} sem nota. Salvar com zero?`)) return;
   const lista = (turmas[atual.id] = turmas[atual.id] || []);
   const reg = {
+    id: novoId(),
     nome, matricula, nomeOrigem: atual.origem, versao: atual.versao,
     marcadas: marcadas(), abertas: { ...atual.abertas },
     objetivas: atual.pts.objetivas, discursivas: atual.pts.abertas, total: atual.pts.total,
@@ -312,7 +313,7 @@ $("#bt-salvar").addEventListener("click", () => {
     (!reg.alunoN && A.mesmoAluno(r, reg)));
   if (idx >= 0) {
     if (!confirm(`Já existe uma correção de ${lista[idx].nome || "versão " + lista[idx].versao}. Substituir?`)) return;
-    lista[idx] = reg;
+    reg.id = lista[idx].id || reg.id; lista[idx] = reg;
   } else lista.push(reg);
   if (!salvarTurmas()) return;
   $("#msg-inicio").innerHTML = `<div class="msg ok">Salvo: ${esc(nome || "(sem nome)")} — ${fmt(reg.total)}</div>`;

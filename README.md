@@ -109,3 +109,32 @@ Na aba **Criar prova** do app:
 6. Opcional: na aba Turma, ligue o **OCR** do nome manuscrito. Ele roda no aparelho, vem desligado e só sugere nomes da lista (com letra cursiva erra muito). Há também um conector para um serviço seu na nuvem: `POST {"imagem": "data:image/jpeg;base64,..."}` → `{"texto": "..."}`; isso envia dados de alunos para fora do aparelho.
 
 Equações, imagens e tabelas do Word são mantidas, porque o app só muda a ordem dos parágrafos.
+
+## Sincronizar notebook e celular (opcional)
+
+Sem configurar nada, tudo continua só no aparelho. Para sincronizar, crie um projeto Firebase gratuito (plano Spark), uma vez:
+
+1. Em https://console.firebase.google.com, **Criar projeto** (pode desligar o Analytics).
+2. **Authentication → Começar → Google → Ativar**. Em **Settings → Authorized domains**, adicione `thiagohenriquerios.github.io`.
+3. **Firestore Database → Criar banco** em modo de produção (por exemplo, região `southamerica-east1`).
+4. Em **Firestore → Rules**, cole o conteúdo de [`firestore.rules`](firestore.rules), **troque `SEU-EMAIL@gmail.com` pelo seu** e publique.
+5. Em **Configurações do projeto → Seus apps → Web (</>)**, registre o app e copie `apiKey`, `authDomain`, `projectId` e `appId` para [`app/firebase-config.js`](app/firebase-config.js). São valores públicos; nunca coloque chave de conta de serviço no repositório.
+6. Publique (merge na `main`). No notebook e no celular, aba **Gabaritos → Entrar com Google**, com a mesma conta.
+
+No primeiro login, o que já está no aparelho é enviado sem duplicar. Offline, o app segue normal e envia quando a conexão volta. Entre duas versões do mesmo registro vence a mais recente, pelo relógio dos aparelhos (deixe a hora automática ligada). Apagar num aparelho apaga nos outros: a nuvem guarda só a marcação, sem o conteúdo. A mesma folha corrigida nos dois aparelhos antes de sincronizar vira duas correções; apague uma na aba Turma.
+
+`app/sync.js` tem as regras (sem dependência de serviço) e `app/nuvem.js`, a ligação com o Firebase.
+
+### Testes do app no navegador
+
+```bash
+pip install playwright python-docx opencv-python-headless
+python testes/criar_docx_teste.py
+python testes/testar_pesos.py
+node testes/testar_alunos.js
+python testes/testar_matricula.py
+node testes/testar_sync.js
+python testes/testar_sync_app.py
+```
+
+Usam o Edge instalado; `PQR_CANAL=chrome` troca de navegador.
