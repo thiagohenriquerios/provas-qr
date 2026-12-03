@@ -1,6 +1,6 @@
 /* Criador de provas a partir de um arquivo Word (.docx).
  *
- * analisarDocx(arrayBuffer) -> { zip, xml, questoes:[{texto, nAlts, formato}], avisos, titulo }
+ * analisarDocx(arrayBuffer) -> { zip, xml, questoes:[{texto, nAlts, formato, peso}], avisos, titulo }
  * gerarProvas(analise, config) -> { arquivos:[{nome, blob}], gab }
  *
  * O .docx é reorganizado direto no XML (parágrafos movidos de lugar), então
@@ -103,6 +103,23 @@
   const RE_ALT = /^\s*\(?([a-h])\s*[).\-–]/di;
   const RE_VF = /^\s*[([]\s*[)\]]/;
 
+  // Peso no início do enunciado: "(1,0)", "[1.5]", "(0,75 pts)", "(Valor: 2)", "Valor: 1,0 ponto".
+  const NUM_PESO = "(\\d{1,2}(?:\\s*[.,]\\s*\\d{1,3})?)", UN_PESO = "(?:\\s*(?:pontos?|pts?|p)\\b\\.?)?";
+  const RE_PESO = new RegExp(`^[\\s.:\\-–—]*(?:[(\\[]\\s*(?:valor\\s*[:=]?\\s*)?${NUM_PESO}${UN_PESO}\\s*[)\\]]|valor\\s*[:=]\\s*${NUM_PESO}(?!\\d)${UN_PESO})`, "i");
+  function lerPeso(texto) {
+    const m = RE_PESO.exec(texto || "");
+    if (!m) return null;
+    const v = Number((m[1] || m[2]).replace(/\s/g, "").replace(",", "."));
+    return v > 0 ? v : null;
+  }
+  // só olha o começo: o resto do 1º parágrafo ou, se ele só tiver "Questão n", o parágrafo seguinte com texto
+  function pesoQuestao(q) {
+    const resto = textoP(q.enunciado[0]).texto.slice(q.fimNumero);
+    if (resto.trim()) return lerPeso(resto);
+    const prox = q.enunciado.slice(1).find((b) => !vazio(b));
+    return prox && prox.localName === "p" ? lerPeso(textoP(prox).texto) : null;
+  }
+
   function estrutura(doc, formato) {
     const body = doc.getElementsByTagNameNS(W, "body")[0];
     const blocos = Array.from(body.childNodes).filter((n) => n.nodeType === 1 && n.localName !== "sectPr");
@@ -115,13 +132,13 @@
       const letra = nf && /letter/i.test(nf.fmt);
       // início de questão
       let m = ehP && !letra ? RE_Q1.exec(t) || RE_Q2.exec(t) : null;
-      let numero = null;
-      if (m && +m[1] === qs.length + 1) numero = { ini: m.indices[1][0], fim: m.indices[1][1] };
+      let numero = null, fimNumero = 0;
+      if (m && +m[1] === qs.length + 1) { numero = { ini: m.indices[1][0], fim: m.indices[1][1] }; fimNumero = m[0].length; }
       else if (ehP && nf && nf.fmt === "decimal" && nf.ilvl === 0 && t.trim() && (qNumId === null || qNumId === nf.numId)) {
         qNumId = nf.numId; numero = { auto: true };
       }
       if (numero) {
-        q = { numero, enunciado: [b], alts: [], cauda: [], formato: null, altNumId: null };
+        q = { numero, fimNumero, enunciado: [b], alts: [], cauda: [], formato: null, altNumId: null };
         qs.push(q); alt = null; continue;
       }
       if (!q) { cab.push(b); continue; }
@@ -170,7 +187,7 @@
       const alts = q.alts.map((a) => a.blocos.map((b) => (b.localName === "p" ? textoVisivel(b) : "")).join(" ").replace(/\s+/g, " ").trim());
       if (q.alts.length > MAX_ALTS) avisos.push(`Questão ${i + 1}: ${q.alts.length} alternativas; o máximo é ${MAX_ALTS}.`);
       if (q.alts.length === 1) avisos.push(`Questão ${i + 1}: só achei 1 alternativa. Coloque cada alternativa num parágrafo próprio.`);
-      return { texto, alts, nAlts: q.alts.length, formato: q.formato };
+      return { texto, alts, nAlts: q.alts.length, formato: q.formato, peso: pesoQuestao(q) };
     });
     const titulo = est.cab.map((b) => (b.localName === "p" ? textoP(b).texto.trim() : "")).find((s) => s) || "";
     return { zip, xml, formato, questoes, avisos, titulo };
@@ -424,5 +441,5 @@
     return z.generateAsync({ type: "blob", compression: "DEFLATE" });
   }
 
-  root.PQRCriador = { analisarDocx, gerarProvas, zipar, layoutFolha, desenharFolha, sortearVersao, LETRAS, MAX_ALTS };
+  root.PQRCriador = { analisarDocx, gerarProvas, zipar, layoutFolha, desenharFolha, sortearVersao, lerPeso, LETRAS, MAX_ALTS };
 })(typeof self !== "undefined" ? self : this);
