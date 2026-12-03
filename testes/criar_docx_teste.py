@@ -74,6 +74,31 @@ def montar(lista: bool, destino: Path):
     d.save(destino)
 
 
+def montar_pesos(lista: bool, destino: Path):
+    """Pesos escritos em todos os formatos aceitos. Ver PESOS em testar_pesos.py."""
+    d = Document()
+    d.add_paragraph("Prova de pesos")
+    qs = [(["(1,", "0)"], " O PIB mede", "abcd"), (["[0,5]"], " A inflação é", "abc"), (["( 1.5 )"], " Julgue:", "vf"),
+          (["(1,5)"], " Explique o multiplicador.", ""), (["(0,75 pts)"], " A taxa de juros", "ab"), (["Valor: 1,0"], " O câmbio", "abcd"),
+          (["(2)"], " Discuta a curva de Phillips.", ""), ([""], "Em (2020), a renda subiu (1,0) ponto. Então", "ab"),
+          (["(0,75 ponto)"], " O desemprego", "abc")]
+    for n, (peso, texto, alts) in enumerate(qs, 1):
+        p = d.add_paragraph(style="List Number") if lista else d.add_paragraph(f"{n}. " if n % 2 else f"Questão {n} - ")
+        for pedaco in peso:
+            p.add_run(pedaco).bold = True
+        p.add_run(texto)
+        if alts == "vf":
+            for t in ("Item um.", "Item dois."):
+                d.add_paragraph(f"( ) {t}")
+        else:
+            for a in alts:
+                d.add_paragraph(f"{a}) opção {a}")
+        d.add_paragraph("")
+    d.save(destino)
+
+
+montar_pesos(False, AQUI / "prova-mae-pesos.docx")
+montar_pesos(True, AQUI / "prova-mae-pesos-lista.docx")
 montar(False, AQUI / "prova-mae-teste.docx")
 montar(True, AQUI / "prova-mae-lista.docx")
 print("ok")

@@ -24,9 +24,13 @@
     const rasc = ler(chave, null);
     mae = qs.map((q, i) => {
       const r = rasc && rasc.mae[i];
-      if (r && r.nAlts === q.nAlts) return r;
+      if (r && r.nAlts === q.nAlts) {
+        // rascunho antigo não tem pesoManual: ali, peso diferente de 1 só podia ter sido digitado
+        const manual = r.pesoManual ?? r.peso !== 1;
+        return { ...r, pesoManual: manual, peso: manual ? r.peso : q.peso ?? 1 };
+      }
       const tipo = q.formato === "vf" ? "vf" : q.nAlts >= 2 ? "multipla" : "aberta";
-      return { tipo, peso: 1, corretas: [], vf: Array(q.nAlts).fill(null), nAlts: q.nAlts, fixa: false, fixarAlts: false };
+      return { tipo, peso: q.peso ?? 1, pesoManual: false, corretas: [], vf: Array(q.nAlts).fill(null), nAlts: q.nAlts, fixa: false, fixarAlts: false };
     });
     const base = f.name.replace(/\.docx$/i, "").normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toUpperCase().slice(0, 18) || "PROVA";
     const d = new Date(), dt = String(d.getDate()).padStart(2, "0") + String(d.getMonth() + 1).padStart(2, "0") + String(d.getFullYear()).slice(2);
@@ -58,17 +62,22 @@
       return `<div class="q"><div class="row" style="justify-content:space-between"><b>Questão ${i + 1}</b>` +
         `<select class="inp" style="width:auto;padding:6px" data-i="${i}" data-tipo>${opTipo("multipla", "Múltipla escolha (1 correta)", q.nAlts >= 2 && q.nAlts <= C.MAX_ALTS)}${opTipo("varias", "Várias corretas", q.nAlts >= 2 && q.nAlts <= C.MAX_ALTS)}${opTipo("vf", "V ou F", q.nAlts >= 1)}${opTipo("aberta", "Discursiva", true)}</select></div>` +
         `<div class="tx">${esc(q.texto)}</div>${corpo}` +
-        `<div class="row" style="margin-top:6px"><label style="margin:0">Peso</label><input type="number" step="0.05" min="0" inputmode="decimal" style="width:90px" value="${Q.peso}" data-i="${i}" data-peso>` +
+        `<div class="row" style="margin-top:6px"><label style="margin:0">Peso</label><input type="number" step="0.05" min="0" inputmode="decimal" style="width:90px" value="${Q.peso}" data-i="${i}" data-peso><span class="mut" data-origem-peso="${i}">${origemPeso(i)}</span>` +
         `<label style="margin:0"><input type="checkbox" data-i="${i}" data-fixa ${Q.fixa ? "checked" : ""}> fixa</label>` +
         (Q.tipo !== "aberta" ? `<label style="margin:0"><input type="checkbox" data-i="${i}" data-fixalt ${Q.fixarAlts ? "checked" : ""}> não embaralhar alternativas</label>` : "") +
         `</div></div>`;
     }).join("");
     atualizarTotal();
   }
+  const origemPeso = (i) => mae[i].pesoManual ? "digitado" : analise.questoes[i].peso != null ? "lido do texto"
+    : '<span style="color:var(--warn)">sem peso no texto: usei 1</span>';
   function atualizarTotal() {
     const tot = mae.reduce((s, q) => s + (Number(q.peso) || 0), 0);
     const falta = mae.map((q, i) => (pendente(q) ? i + 1 : 0)).filter(Boolean);
-    $("#total-q").innerHTML = `Total: <b>${fmt(tot)}</b> pontos` + (falta.length ? ` · <span style="color:var(--err)">sem gabarito: questão ${falta.join(", ")}</span>` : " · gabarito completo ✓");
+    const semPeso = mae.map((q, i) => (!q.pesoManual && analise.questoes[i].peso == null ? i + 1 : 0)).filter(Boolean);
+    $("#total-q").innerHTML = `Total: <b>${fmt(tot)}</b> pontos` + (Math.abs(tot - 10) > 0.005 ? ' · <b data-aviso-total style="color:var(--warn)">diferente de 10</b>' : "") +
+      (semPeso.length ? ` · <span data-aviso-peso style="color:var(--warn)">sem peso no texto (valendo 1): questão ${semPeso.join(", ")}</span>` : "") +
+      (falta.length ? ` · <span style="color:var(--err)">sem gabarito: questão ${falta.join(", ")}</span>` : " · gabarito completo ✓");
   }
   const pendente = (q) => (q.tipo === "multipla" && q.corretas.length !== 1) || (q.tipo === "varias" && !q.corretas.length) || (q.tipo === "vf" && q.vf.some((v) => v !== true && v !== false));
 
@@ -85,7 +94,7 @@
   $("#lista-q").addEventListener("change", (e) => {
     const t = e.target, Q = mae[+t.dataset.i]; if (!Q) return;
     if (t.dataset.tipo !== undefined) { Q.tipo = t.value; if (Q.tipo === "multipla" && Q.corretas.length > 1) Q.corretas = []; desenharQuestoes(); }
-    else if (t.dataset.peso !== undefined) { Q.peso = Math.max(0, Number(t.value.replace(",", ".")) || 0); atualizarTotal(); }
+    else if (t.dataset.peso !== undefined) { Q.peso = Math.max(0, Number(t.value.replace(",", ".")) || 0); Q.pesoManual = true; $(`[data-origem-peso="${t.dataset.i}"]`).innerHTML = origemPeso(+t.dataset.i); atualizarTotal(); }
     else if (t.dataset.fixa !== undefined) Q.fixa = t.checked;
     else if (t.dataset.fixalt !== undefined) Q.fixarAlts = t.checked;
     salvarRascunho();
@@ -131,7 +140,7 @@
       !confirm(`Já existem ${(turmas[id] || []).length} correções salvas para ${id}. Gerar de novo troca o gabarito (as notas já salvas ficam). Continuar?`)) return;
     const nomes = $("#c-nomes").value.split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const cfg = {
-      id, titulo: $("#c-titulo").value.trim(), versoes: Math.min(26, Math.max(1, +$("#c-nv").value || 1)), nomes,
+      id, titulo: $("#c-titulo").value.trim(), matricula: $("#c-mat").checked ? +$("#c-matn").value : 0, versoes: Math.min(26, Math.max(1, +$("#c-nv").value || 1)), nomes,
       pontuacao: { multipla_varias: $("#c-mv").value, vf: $("#c-vf").value },
     };
     $("#bt-gerar").disabled = true; $("#saida-gerar").innerHTML = "";

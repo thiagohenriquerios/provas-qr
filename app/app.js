@@ -1,18 +1,23 @@
 "use strict";
-const VERSAO_APP = "2.0.2";
+const VERSAO_APP = "2.1.0";
 const $ = (s) => document.querySelector(s);
 const R = window.PQRReader;
+const A = window.PQRAlunos;
 
 // ---------------- armazenamento ----------------
 function ler(chave, padrao) {
   try { const v = localStorage.getItem(chave); return v ? JSON.parse(v) : padrao; } catch { return padrao; }
 }
 function gravar(chave, v) {
-  try { localStorage.setItem(chave, JSON.stringify(v)); return true; }
+  try { localStorage.setItem(chave, JSON.stringify(v)); window.dispatchEvent(new Event("pqr-gravou")); return true; }
   catch { alert("Não foi possível salvar neste aparelho (armazenamento cheio ou bloqueado)."); return false; }
 }
 let gabaritos = ler("pqr_gabaritos", {});
 let turmas = ler("pqr_turmas", {}); // id -> [registro]
+let listas = ler("pqr_listas", {}); // id -> {id, nome, alunos:[{nome, matricula}], provas:[id da prova]}
+const listaDe = (prova) => Object.values(listas).find((l) => l.provas.includes(prova));
+// alunos conhecidos da prova: lista da turma ou, na falta dela, os nomes usados na geração
+const alunosDe = (prova) => listaDe(prova)?.alunos || (gabaritos[prova]?.alunos || []).map((a) => ({ nome: a.nome, matricula: a.matricula || "" }));
 const salvarTurmas = () => gravar("pqr_turmas", turmas);
 
 const fmt = (x) => (Math.round(x * 100) / 100).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -184,9 +189,13 @@ function abrirRevisao(res, canvasFonte) {
   atual.nomeImg = !aluno && res.gab.layout.nome ? recorteNome(res, canvasFonte) : null;
   img.classList.toggle("hide", !atual.nomeImg);
   if (atual.nomeImg) img.src = atual.nomeImg;
-  $("#lista-nomes").innerHTML = (res.gab.alunos || []).map((a) => `<option value="${esc(a.nome)}">`).join("");
+  const alunos = alunosDe(res.id);
+  $("#lista-nomes").innerHTML = alunos.map((a) => `<option value="${esc(a.nome)}">`).join("");
   $("#rev-nome").value = aluno ? aluno.nome : (regAnterior ? regAnterior.nome : "");
-  $("#rev-mat").value = aluno ? (aluno.matricula || "") : (regAnterior ? regAnterior.matricula : "");
+  $("#rev-mat").value = (aluno && aluno.matricula) || (regAnterior && regAnterior.matricula) || "";
+  marcarOrigem(aluno ? "impresso" : null);
+  $("#rev-sugestoes").innerHTML = "";
+  identificar(res, alunos);
   $("#rev-prova").textContent = `${res.gab.titulo || res.id} · versão ${res.versao}`;
   const ab = res.ver.abertas || [];
   $("#rev-abertas-box").classList.toggle("hide", !ab.length);
@@ -200,6 +209,50 @@ function abrirRevisao(res, canvasFonte) {
   mostrar("revisao");
   if (regAnterior) $("#rev-detalhe").textContent += " · já corrigida antes; salvar substitui";
 }
+const ORIGENS = { impresso: "nome impresso na folha", matricula: "matrícula", ocr: "OCR – confirme", manual: "manual" };
+function marcarOrigem(o) {
+  atual.origem = o;
+  $("#rev-origem").textContent = o ? "Origem: " + ORIGENS[o] : "";
+}
+function usarAluno(a, origem) {
+  $("#rev-nome").value = a.nome;
+  if (a.matricula) $("#rev-mat").value = a.matricula;
+  marcarOrigem(origem);
+}
+function mostrarSugestoes(lista, titulo) {
+  if (!lista.length) return;
+  $("#rev-sugestoes").innerHTML = `<div class="mut">${esc(titulo)}</div><div class="row">` +
+    lista.map((a, i) => `<button class="btn" data-sug="${i}">${esc(a.nome)}</button>`).join("") + "</div>";
+  $("#rev-sugestoes").querySelectorAll("[data-sug]").forEach((b) => b.addEventListener("click", () => {
+    usarAluno(lista[+b.dataset.sug], "manual"); $("#rev-sugestoes").innerHTML = "";
+  }));
+}
+// nome pela matrícula em bolhas; se não der, OCR do nome como sugestão
+async function identificar(res, alunos) {
+  const esta = atual;
+  if (res.aluno || res.ver.aluno) return;
+  if (res.matricula && res.matricula.texto) {
+    $("#rev-mat").value = res.matricula.texto;
+    const a = res.matricula.completa && A.buscarMatricula(alunos, res.matricula.texto);
+    if (a) { usarAluno(a, "matricula"); return; }
+    const cand = A.candidatosMatricula(alunos, res.matricula.texto);
+    if (cand.length) { mostrarSugestoes(cand, "Matrícula com dígito ilegível. É um destes?"); return; }
+  }
+  if (!atual.nomeImg || !alunos.length || PQROcr.config().modo === "off") return;
+  let texto = "";
+  try { texto = await PQROcr.ler(atual.nomeImg); } catch (e) { console.warn("OCR:", e); }
+  if (atual !== esta || esta.origem || $("#rev-nome").value.trim()) return; // já saiu desta folha ou digitou
+  const s = A.sugerir(alunos, texto);
+  if (s.alta) usarAluno(s.sugestoes[0].aluno, "ocr");
+  mostrarSugestoes(s.sugestoes.map((x) => x.aluno), "Sugestões pelo nome escrito (toque para confirmar):");
+}
+$("#rev-nome").addEventListener("input", () => atual && marcarOrigem($("#rev-nome").value.trim() ? "manual" : null));
+$("#rev-mat").addEventListener("input", () => {
+  if (!atual || ($("#rev-nome").value.trim() && atual.origem !== "matricula")) return;
+  const a = A.buscarMatricula(alunosDe(atual.id), $("#rev-mat").value);
+  if (a) { $("#rev-nome").value = a.nome; marcarOrigem("matricula"); }
+  else if (atual.origem === "matricula") { $("#rev-nome").value = ""; marcarOrigem(null); }
+});
 function marcadas() { return atual.estado.map((est) => est.map((e, k) => (e === "x" ? k : -1)).filter((k) => k >= 0)); }
 function desenharGrade() {
   const pts = R.pontuar(atual.gab, atual.ver, marcadas(), atual.abertas);
@@ -241,12 +294,15 @@ function atualizarNota(pts) {
 $("#bt-descartar").addEventListener("click", () => { atual = null; mostrar("inicio"); });
 $("#bt-salvar").addEventListener("click", () => {
   const nome = $("#rev-nome").value.trim();
+  const matricula = $("#rev-mat").value.trim();
   if (!nome && !confirm("Salvar sem nome?")) return;
+  if (nome && atual.origem === "ocr" && !confirm(`O nome “${nome}” foi sugerido pelo OCR. Está certo?`)) return;
   const pendentes = (atual.ver.abertas || []).filter((a) => atual.abertas[a.q] === undefined || atual.abertas[a.q] === "");
   if (pendentes.length && !confirm(`Discursiva(s) ${pendentes.map((a) => a.q).join(", ")} sem nota. Salvar com zero?`)) return;
   const lista = (turmas[atual.id] = turmas[atual.id] || []);
   const reg = {
-    nome, matricula: $("#rev-mat").value.trim(), versao: atual.versao,
+    id: novoId(),
+    nome, matricula, nomeOrigem: atual.origem, versao: atual.versao,
     marcadas: marcadas(), abertas: { ...atual.abertas },
     objetivas: atual.pts.objetivas, discursivas: atual.pts.abertas, total: atual.pts.total,
     detalhes: atual.pts.detalhes, data: new Date().toISOString(),
@@ -254,10 +310,10 @@ $("#bt-salvar").addEventListener("click", () => {
   };
   // mesma prova personalizada (versão por aluno) ou mesmo nome+versão: substitui
   const idx = lista.findIndex((r) => (reg.alunoN && r.alunoN === reg.alunoN) || (atual.ver.aluno && r.versao === reg.versao) ||
-    (nome && r.nome.toLowerCase() === nome.toLowerCase()));
+    (!reg.alunoN && A.mesmoAluno(r, reg)));
   if (idx >= 0) {
     if (!confirm(`Já existe uma correção de ${lista[idx].nome || "versão " + lista[idx].versao}. Substituir?`)) return;
-    lista[idx] = reg;
+    reg.id = lista[idx].id || reg.id; lista[idx] = reg;
   } else lista.push(reg);
   if (!salvarTurmas()) return;
   $("#msg-inicio").innerHTML = `<div class="msg ok">Salvo: ${esc(nome || "(sem nome)")} — ${fmt(reg.total)}</div>`;
@@ -271,19 +327,32 @@ function desenharTurma() {
   const antes = sel.value;
   sel.innerHTML = ids.map((id) => `<option value="${esc(id)}">${esc(id)} (${(turmas[id] || []).length})</option>`).join("");
   if (ids.includes(antes)) sel.value = antes;
-  const id = sel.value, lista = (turmas[id] || []).slice().sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+  const id = sel.value, lista = (turmas[id] || []).slice().sort((a, b) => A.nomeDe(a, alunosDe(id)).localeCompare(A.nomeDe(b, alunosDe(id)), "pt-BR"));
+  desenharListas(id);
   if (!id) { $("#turma-tab").innerHTML = ""; $("#turma-resumo").textContent = "Nenhuma prova."; $("#turma-stats").innerHTML = ""; return; }
   const media = lista.length ? lista.reduce((s, r) => s + r.total, 0) / lista.length : 0;
   const gT = gabaritos[id];
-  const faltam = gT && gT.alunos ? gT.alunos.filter((a, i) => !lista.some((r) => r.alunoN === i + 1)).map((a) => a.nome) : [];
+  const lst = listaDe(id), sit = A.situacao(lista, lst ? lst.alunos : []);
+  const faltam = lst ? sit.faltam : gT && gT.alunos ? gT.alunos.filter((a, i) => !lista.some((r) => r.alunoN === i + 1)).map((a) => a.nome) : [];
   $("#turma-resumo").textContent = `${lista.length} prova(s) corrigida(s) · média ${fmt(media)}` + (faltam.length ? ` · faltam ${faltam.length}: ${faltam.join(", ")}` : "");
+  const semNome = A.situacao(lista, alunosDe(id)).semNome.length;
+  $("#turma-semnome").textContent = semNome ? `${semNome} folha(s) sem nome: veja as linhas com “—” ou com o recorte e toque em ✎.` : "";
   $("#turma-tab").innerHTML = "<tr><th>Nome</th><th>Versão</th><th class='n'>Obj.</th><th class='n'>Disc.</th><th class='n'>Total</th><th></th></tr>" +
-    lista.map((r) => `<tr><td>${r.nome ? esc(r.nome) : r.nomeImg ? `<img class="nomeimg" style="max-width:160px;margin:0" src="${r.nomeImg}">` : "—"}<div class="mut">${esc(r.matricula || "")}</div></td><td>${esc(r.versao)}</td>` +
+    lista.map((r) => `<tr><td>${A.nomeDe(r, alunosDe(id)) ? esc(A.nomeDe(r, alunosDe(id))) : r.nomeImg ? `<img class="nomeimg" style="max-width:160px;margin:0" src="${r.nomeImg}">` : "—"}<div class="mut">${esc(r.matricula || "")}</div></td><td>${esc(r.versao)}</td>` +
       `<td class="n">${fmt(r.objetivas)}</td><td class="n">${fmt(r.discursivas)}</td><td class="n"><b>${fmt(r.total)}</b></td>` +
-      `<td><button class="btn" style="padding:4px 8px" data-del="${esc(r.data)}">✕</button></td></tr>`).join("");
+      `<td style="white-space:nowrap"><button class="btn" style="padding:4px 8px" data-ed="${esc(r.data)}" title="Corrigir nome">✎</button> <button class="btn" style="padding:4px 8px" data-del="${esc(r.data)}">✕</button></td></tr>`).join("");
   $("#turma-tab").querySelectorAll("[data-del]").forEach((b) => b.addEventListener("click", () => {
     if (!confirm("Remover esta correção?")) return;
     turmas[id] = turmas[id].filter((r) => r.data !== b.dataset.del); salvarTurmas(); desenharTurma();
+  }));
+  $("#turma-tab").querySelectorAll("[data-ed]").forEach((b) => b.addEventListener("click", () => {
+    const r = turmas[id].find((x) => x.data === b.dataset.ed);
+    const nome = prompt("Nome do aluno (ou matrícula da lista):", A.nomeDe(r, alunosDe(id)));
+    if (nome === null) return;
+    const a = A.buscarMatricula(alunosDe(id), /^[\d.\-/ ]+$/.test(nome.trim()) ? nome : "") || alunosDe(id).find((x) => A.normNome(x.nome) === A.normNome(nome));
+    r.nome = a ? a.nome : nome.trim(); if (a && a.matricula) r.matricula = a.matricula;
+    r.nomeOrigem = "manual"; if (r.nome) r.nomeImg = null;
+    salvarTurmas(); desenharTurma();
   }));
   // estatística por questão original
   const g = gabaritos[id];
@@ -305,17 +374,68 @@ function desenharTurma() {
 }
 $("#sel-prova-turma").addEventListener("change", desenharTurma);
 function csvTurma() {
-  const id = $("#sel-prova-turma").value, lista = turmas[id] || [];
-  const qs = Array.from(new Set(lista.flatMap((r) => r.detalhes.map((d) => d.q)))).sort((a, b) => a - b);
-  const c = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const n = (x) => String(Math.round(x * 100) / 100).replace(".", ",");
-  const linhas = [["Nome", "Matrícula", "Versão", ...qs.map((q) => "Q" + q), "Objetivas", "Discursivas", "Total"].map(c).join(";")];
-  lista.forEach((r) => {
-    const porQ = Object.fromEntries(r.detalhes.map((d) => [d.q, d.pontos]));
-    linhas.push([c(r.nome), c(r.matricula), c(r.versao), ...qs.map((q) => n(porQ[q] ?? 0)), n(r.objetivas), n(r.discursivas), n(r.total)].join(";"));
-  });
-  return "﻿" + linhas.join("\r\n");
+  const id = $("#sel-prova-turma").value;
+  return A.montarCSV(turmas[id] || [], alunosDe(id));
 }
+// ---------------- lista da turma e OCR ----------------
+function desenharListas(prova) {
+  const l = listaDe(prova);
+  $("#sel-lista").innerHTML = '<option value="">(sem lista)</option>' + Object.values(listas).map((x) => `<option value="${esc(x.id)}">${esc(x.nome)} (${x.alunos.length})</option>`).join("");
+  $("#sel-lista").value = l ? l.id : "";
+  $("#bt-lista-rm").classList.toggle("hide", !l);
+}
+function ligarLista(prova, idLista) {
+  for (const l of Object.values(listas)) l.provas = l.provas.filter((p) => p !== prova);
+  if (idLista && prova) listas[idLista].provas.push(prova);
+  gravar("pqr_listas", listas); desenharTurma();
+}
+$("#sel-lista").addEventListener("change", (e) => ligarLista($("#sel-prova-turma").value, e.target.value));
+$("#bt-lista-rm").addEventListener("click", () => {
+  const l = listaDe($("#sel-prova-turma").value);
+  if (!l || !confirm(`Apagar a lista “${l.nome}”? As correções continuam.`)) return;
+  delete listas[l.id]; gravar("pqr_listas", listas); desenharTurma();
+});
+function importarLista(texto) {
+  const alunos = A.parseLista(texto), prova = $("#sel-prova-turma").value;
+  const nome = $("#lista-nome").value.trim() || "Turma " + (Object.keys(listas).length + 1);
+  if (!alunos.length) { $("#msg-lista").innerHTML = '<div class="msg err">Não achei alunos. Use uma linha por aluno: nome;matrícula.</div>'; return; }
+  const igual = Object.values(listas).find((l) => l.nome.toLowerCase() === nome.toLowerCase());
+  if (igual && !confirm(`Já existe a lista “${igual.nome}”. Substituir os alunos dela?`)) return;
+  const l = igual || { id: novoId(), nome, provas: [] };
+  l.alunos = alunos; listas[l.id] = l;
+  const sem = alunos.filter((a) => !a.matricula).length;
+  $("#msg-lista").innerHTML = `<div class="msg ok">${alunos.length} aluno(s) em “${esc(nome)}”${sem ? `; ${sem} sem matrícula` : ""}.</div>`;
+  $("#lista-texto").value = "";
+  ligarLista(prova, l.id);
+}
+$("#bt-lista").addEventListener("click", () => importarLista($("#lista-texto").value));
+$("#in-lista").addEventListener("change", async (e) => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  const buf = await f.arrayBuffer();
+  let t;
+  try { t = new TextDecoder("utf-8", { fatal: true }).decode(buf); } catch { t = new TextDecoder("windows-1252").decode(buf); } // CSV do Excel
+  if (!$("#lista-nome").value.trim()) $("#lista-nome").value = f.name.replace(/\.[^.]+$/, "");
+  importarLista(t);
+});
+function mostrarOCR() {
+  const c = PQROcr.config();
+  $("#sel-ocr").value = c.modo; $("#ocr-url").value = c.url || "";
+  $("#ocr-nuvem").classList.toggle("hide", c.modo !== "nuvem");
+}
+$("#sel-ocr").addEventListener("change", (e) => {
+  const c = PQROcr.config(), modo = e.target.value;
+  if (modo !== "nuvem" || confirm("Privacidade: a imagem do nome de cada aluno será enviada ao endereço que você informar. São dados pessoais; use só com autorização da instituição. Ativar?")) PQROcr.salvar({ ...c, modo });
+  mostrarOCR();
+});
+$("#ocr-url").addEventListener("change", (e) => {
+  const url = e.target.value.trim();
+  if (url && !/^https:\/\//i.test(url)) alert("Use um endereço https://");
+  else PQROcr.salvar({ ...PQROcr.config(), url });
+  mostrarOCR();
+});
+mostrarOCR();
+
 $("#bt-csv").addEventListener("click", () => {
   const id = $("#sel-prova-turma").value; if (!id) return;
   const a = document.createElement("a");
@@ -348,6 +468,7 @@ function recorteNome(res, fonte) {
   oc.putImageData(od, 0, 0);
   return out.toDataURL("image/jpeg", 0.6);
 }
+const novoId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch])); }
 
 $("#versao-app").textContent = VERSAO_APP;

@@ -82,6 +82,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
       <details><summary>Como formatar o Word</summary>
         <ul class="mut" style="padding-left:18px">
           <li>Comece cada questão com <b>1.</b>, <b>2)</b> ou <b>Questão 3</b> (ou use a lista numerada do Word).</li>
+          <li>Para o app ler o peso, escreva-o logo depois do número: <b>1. (1,5)</b>, <b>[0,5]</b>, <b>(2 pontos)</b> ou <b>Valor: 1,0</b>. Sem isso, a questão vale 1 (dá para mudar à mão).</li>
           <li>Cada alternativa num parágrafo próprio, começando com <b>a)</b>, <b>(b)</b> ou <b>C.</b> (ou lista com letras do Word).</li>
           <li>Itens de V ou F: cada item num parágrafo começando com <b>( )</b>.</li>
           <li>Questão sem alternativas é tratada como discursiva: deixe o espaço para a resposta logo abaixo dela.</li>
@@ -125,6 +126,8 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
       <label for="c-nomes">Nomes dos alunos (opcional, um por linha)</label>
       <textarea id="c-nomes" placeholder="Ana Souza&#10;Bruno Lima"></textarea>
       <p class="mut">Com nomes, cada aluno recebe uma folha de respostas com o nome impresso (as versões vão em rodízio; a lista de quem recebe cada versão fica no gabarito .txt) e o app lança o nome sozinho na correção. Sem nomes, a folha sai na primeira página de cada versão, com um campo para o aluno escrever o nome.</p>
+      <label><input type="checkbox" id="c-mat"> Grade de matrícula na folha (bolhas), com <select id="c-matn"><option>9</option><option>10</option><option selected>11</option><option>12</option></select> dígitos</label>
+      <p class="mut">O aluno preenche a matrícula e o app acha o nome na lista importada na aba Turma. Matrículas mais curtas começam na primeira coluna.</p>
       <button class="btn pri big" id="bt-gerar">⚙️ Gerar provas e gabaritos</button>
       <div id="msg-gerar"></div>
       <div id="saida-gerar"></div>
@@ -151,6 +154,7 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
           <div><div class="mut" id="rev-prova"></div><div class="nota" id="rev-nota"></div><div class="mut" id="rev-detalhe"></div></div>
         </div>
         <label for="rev-nome">Nome</label><input type="text" id="rev-nome" autocomplete="off" list="lista-nomes"><datalist id="lista-nomes"></datalist>
+        <div class="mut" id="rev-origem"></div><div id="rev-sugestoes"></div>
         <img id="rev-nomeimg" class="nomeimg hide" alt="Nome escrito na folha">
         <label for="rev-mat">Matrícula</label><input type="text" id="rev-mat" autocomplete="off" inputmode="numeric">
         <div id="rev-abertas-box"><label>Discursivas (pontos)</label><div class="abertas" id="rev-abertas"></div></div>
@@ -175,6 +179,23 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
       <label for="sel-prova-turma">Prova</label>
       <select id="sel-prova-turma" class="btn" style="width:100%"></select>
       <div id="turma-resumo" class="mut" style="margin-top:8px"></div>
+      <div id="turma-semnome" style="color:var(--warn);font-size:14px"></div>
+    </div>
+    <div class="card">
+      <label for="sel-lista" style="margin-top:0">Lista de alunos desta prova</label>
+      <select id="sel-lista" class="inp"></select>
+      <details style="margin-top:8px"><summary>Importar lista de alunos</summary>
+        <label for="lista-nome">Nome da turma (a lista pode ser usada em várias provas)</label><input type="text" id="lista-nome" placeholder="Macro I 2026.2">
+        <label for="lista-texto">Cole uma linha por aluno: nome;matrícula</label><textarea id="lista-texto" placeholder="Ana Souza;202300010001"></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn" id="bt-lista">Importar texto</button><label class="btn" for="in-lista" style="margin:0">Escolher CSV</label><button class="btn err hide" id="bt-lista-rm">Apagar lista</button></div>
+        <input type="file" id="in-lista" accept=".csv,.txt,text/csv,text/plain" class="hide">
+        <div id="msg-lista"></div>
+      </details>
+      <details style="margin-top:8px"><summary>Sugerir o nome manuscrito (OCR)</summary>
+        <select id="sel-ocr" class="inp"><option value="off">Desligado</option><option value="local">Neste aparelho (baixa ~6 MB na 1ª vez)</option><option value="nuvem">Serviço na nuvem (envia a imagem do nome)</option></select>
+        <div id="ocr-nuvem" class="hide"><label for="ocr-url">Endereço do serviço (recebe {imagem}, responde {texto})</label><input type="text" id="ocr-url" placeholder="https://"></div>
+        <p class="mut">Ajuda com letra de fôrma e erra muito com letra cursiva. É só sugestão: confirme sempre. A matrícula em bolhas é o caminho confiável.</p>
+      </details>
     </div>
     <div class="card" style="overflow-x:auto"><table id="turma-tab"></table></div>
     <div class="card"><b>Acerto por questão</b><p class="mut">Média das notas de cada questão, pela questão original (independe da versão).</p><table id="turma-stats"></table></div>
@@ -187,11 +208,17 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
 
   <!-- GABARITOS -->
   <section id="aba-gabaritos" class="hide">
+    <div class="card hide" id="sync-caixa">
+      <div class="row" style="justify-content:space-between"><div><b>Sincronização</b> · <span id="sync-estado"></span><div class="mut" id="sync-conta"></div></div>
+        <button class="btn pri" id="bt-entrar">Entrar com Google</button><button class="btn hide" id="bt-sair">Sair</button></div>
+      <p class="mut" style="margin-bottom:0">Use a mesma conta no notebook e no celular: gabaritos, listas e correções (nomes, notas) vão para a sua área privada na nuvem.</p>
+      <div id="sync-msg" style="color:var(--err)"></div>
+    </div>
     <div class="card">
       <label class="btn pri big" for="in-gab">📂 Carregar gabarito.json</label>
       <button class="btn big" data-exemplo>🧪 Carregar prova de exemplo</button>
       <input type="file" id="in-gab" accept=".json,application/json" class="hide">
-      <p class="mut">O gabarito fica guardado só neste aparelho. Ele <b>não</b> vai no QR da prova, então os alunos não conseguem lê-lo.</p>
+      <p class="mut">O gabarito fica guardado neste aparelho (e na sua conta, se você entrar). Ele <b>não</b> vai no QR da prova, então os alunos não conseguem lê-lo.</p>
       <div id="msg-gab"></div>
     </div>
     <div id="lista-gab"></div>
@@ -204,7 +231,12 @@ details summary{cursor:pointer;font-weight:600;color:var(--pri)}
 <script src="vendor/jspdf.umd.min.js"></script>
 <script src="reader.js"></script>
 <script src="criador.js"></script>
+<script src="alunos.js"></script>
+<script src="ocr.js"></script>
 <script src="app.js"></script>
 <script src="criar.js"></script>
+<script src="firebase-config.js"></script>
+<script src="sync.js"></script>
+<script src="nuvem.js"></script>
 </body>
 </html>
