@@ -1,5 +1,5 @@
 "use strict";
-const VERSAO_APP = "2.1.0";
+const VERSAO_APP = "2.1.1";
 const $ = (s) => document.querySelector(s);
 const R = window.PQRReader;
 const A = window.PQRAlunos;
