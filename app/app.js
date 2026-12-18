@@ -1,5 +1,5 @@
 "use strict";
-const VERSAO_APP = "2.1.1";
+const VERSAO_APP = "2.1.2";
 const $ = (s) => document.querySelector(s);
 const R = window.PQRReader;
 const A = window.PQRAlunos;
@@ -208,6 +208,17 @@ function abrirRevisao(res, canvasFonte) {
   desenharGrade();
   mostrar("revisao");
   if (regAnterior) $("#rev-detalhe").textContent += " · já corrigida antes; salvar substitui";
+  setTimeout(avisarDuvidas, 150);
+}
+function linhasDuvidosas() {
+  return atual.estado.map((est, i) => (est.includes("?") ? atual.ver.linhas[i].rotulo : null)).filter(Boolean);
+}
+function avisarDuvidas() {
+  const d = linhasDuvidosas();
+  if (navigator.vibrate) navigator.vibrate(d.length ? [200, 100, 200] : 80);
+  alert(d.length
+    ? `⚠️ ATENÇÃO: marcação duvidosa em ${d.length === 1 ? "1 questão" : d.length + " questões"}: ${d.join(", ")}.\n\nConfira na folha e toque nas bolhas em laranja para corrigir (um toque = marcada).`
+    : "✅ Leitura OK: nenhuma marcação duvidosa.");
 }
 const ORIGENS = { impresso: "nome impresso na folha", matricula: "matrícula", ocr: "OCR – confirme", manual: "manual" };
 function marcarOrigem(o) {
@@ -297,6 +308,8 @@ $("#bt-salvar").addEventListener("click", () => {
   const matricula = $("#rev-mat").value.trim();
   if (!nome && !confirm("Salvar sem nome?")) return;
   if (nome && atual.origem === "ocr" && !confirm(`O nome “${nome}” foi sugerido pelo OCR. Está certo?`)) return;
+  const duv = linhasDuvidosas();
+  if (duv.length && !confirm(`Ainda há marcação duvidosa em: ${duv.join(", ")}.\nSe salvar agora, essas bolhas contam como NÃO marcadas. Salvar mesmo assim?`)) return;
   const pendentes = (atual.ver.abertas || []).filter((a) => atual.abertas[a.q] === undefined || atual.abertas[a.q] === "");
   if (pendentes.length && !confirm(`Discursiva(s) ${pendentes.map((a) => a.q).join(", ")} sem nota. Salvar com zero?`)) return;
   const lista = (turmas[atual.id] = turmas[atual.id] || []);
