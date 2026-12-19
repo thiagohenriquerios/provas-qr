@@ -1,5 +1,5 @@
 "use strict";
-const VERSAO_APP = "2.1.2";
+const VERSAO_APP = "2.1.3";
 const $ = (s) => document.querySelector(s);
 const R = window.PQRReader;
 const A = window.PQRAlunos;
@@ -216,9 +216,19 @@ function linhasDuvidosas() {
 function avisarDuvidas() {
   const d = linhasDuvidosas();
   if (navigator.vibrate) navigator.vibrate(d.length ? [200, 100, 200] : 80);
-  alert(d.length
-    ? `⚠️ ATENÇÃO: marcação duvidosa em ${d.length === 1 ? "1 questão" : d.length + " questões"}: ${d.join(", ")}.\n\nConfira na folha e toque nas bolhas em laranja para corrigir (um toque = marcada).`
-    : "✅ Leitura OK: nenhuma marcação duvidosa.");
+  if (!d.length) { alert("✅ Leitura OK: nenhuma marcação duvidosa."); return; }
+  // aviso de dúvida: o botão leva direto a uma nova foto
+  const fundo = document.createElement("div");
+  fundo.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:999;display:flex;align-items:center;justify-content:center;padding:16px";
+  fundo.innerHTML = `<div style="background:#fff;color:#1d1d1b;border-radius:14px;padding:20px;max-width:380px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.3)">
+    <div style="font-size:18px;font-weight:800;margin-bottom:8px">⚠️ ATENÇÃO</div>
+    <div style="font-size:16px;margin-bottom:16px">Marcação duvidosa em ${d.length === 1 ? "1 questão" : d.length + " questões"}: <b>${esc(d.join(", "))}</b>.</div>
+    <button type="button" data-refazer style="display:block;width:100%;padding:16px;border:0;border-radius:10px;background:#1f5f8b;color:#fff;font-size:17px;font-weight:700">📷 Corrigir novamente</button>
+    <button type="button" data-manual style="display:block;width:100%;margin-top:10px;padding:8px;border:0;background:none;color:#6b6a65;font-size:14px;text-decoration:underline">ajustar as bolhas à mão</button>
+  </div>`;
+  document.body.appendChild(fundo);
+  fundo.querySelector("[data-refazer]").addEventListener("click", () => { fundo.remove(); mostrar("inicio"); $("#in-foto").click(); });
+  fundo.querySelector("[data-manual]").addEventListener("click", () => fundo.remove());
 }
 const ORIGENS = { impresso: "nome impresso na folha", matricula: "matrícula", ocr: "OCR – confirme", manual: "manual" };
 function marcarOrigem(o) {
